@@ -44,9 +44,13 @@ API
 
 On `com.webos.service.auth` only, each also checking its caller by name:
 
-* `consumeUnlockToken` — `{"token", "requester", "purpose": "unlock"|"enroll"}` → `{returnValue, valid}`.
+* `consumeUnlockToken` — `{"token", "requester", "purpose": "unlock"|"enroll"|"reveal"}` → `{returnValue, valid}`.
   `"unlock"` for `com.palm.display` alone, `"enroll"` for
-  `com.webos.service.faceunlock` and `com.webos.service.fingerprint`.
+  `com.webos.service.faceunlock` and `com.webos.service.fingerprint`,
+  `"reveal"` for `com.webos.service.wifi` and `com.palm.app.backup.service`,
+  each before it shows a stored secret (a saved network's passphrase, the
+  backup passphrase) to the app that asked. A reveal is spent once, like an
+  unlock, and a biometric token never reveals.
   Spent either way, except by a valid enrolment: the token then stays good
   for enrolling alone, for the same requester, until `enrollLifetime`
   (10 minutes) after the passcode, so several fingers take one passcode.
@@ -63,7 +67,8 @@ presented, honoured or not. One is outstanding at a time, and a new
 passcode voids it. The lock screen hands it to
 `com.palm.display/control/setLockStatus`, which spends it here before it
 unlocks; Settings hands one to a biometric service to enrol a finger or a
-face. A biometric match earns a token for unlocking only.
+face, or to the Wi-Fi service to see a saved passphrase; the Backup app
+hands one to its service to see the backup passphrase. A biometric match earns a token for unlocking only.
 
 ### Biometrics
 

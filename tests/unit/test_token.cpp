@@ -33,6 +33,8 @@ const char* const kFace = "com.webos.service.faceunlock";
 const char* const kFinger = "com.webos.service.fingerprint";
 const char* const kWifi = "com.webos.service.wifi";
 const char* const kSettings = "org.webosports.app.settings.wifi";
+const char* const kBackupService = "com.palm.app.backup.service";
+const char* const kBackupApp = "com.palm.app.backup";
 
 bool isHex32(const std::string& s)
 {
@@ -322,24 +324,70 @@ TEST_F(AuthTest, APasscodeRevealsOnce)
     EXPECT_FALSE(consumeToken(kWifi, t, kSettings, "reveal").valid);
 }
 
-// Only the Wi-Fi service spends a token to reveal, and the Wi-Fi service
-// spends it for nothing else; a refused caller does not spend it.
-TEST_F(AuthTest, OnlyTheWifiServiceReveals)
+// Only the Wi-Fi and the backup services spend a token to reveal, and they
+// spend it for nothing else; a refused caller does not spend it.
+TEST_F(AuthTest, OnlyTheRevealersReveal)
 {
     start();
     boot();
     ASSERT_TRUE(setPasscode("pin", "7351").returnValue);
     std::string t = matchPasscode("7351", kSettings).unlockToken;
 
-    for (const char* who : { kDisplay, kFace, kFinger, kSettings, kShell, "",
-                             "com.webos.service.wifi.x", "com.webos.service.connectionmanager" }) {
+    for (const char* who : { kDisplay, kFace, kFinger, kSettings, kShell, kBackupApp, "",
+                             "com.webos.service.wifi.x", "com.webos.service.connectionmanager",
+                             "com.palm.app.backup.service.x", "com.palm.app.backup.servic",
+                             "com.palm.service.backup" }) {
         Reply r = consumeToken(who, t, kSettings, "reveal");
         EXPECT_FALSE(r.returnValue) << who;
         EXPECT_EQ(r.errorCode, Security::FailureNotAllowed) << who;
     }
-    EXPECT_EQ(consumeToken(kWifi, t, kSettings, "unlock").errorCode, Security::FailureNotAllowed);
-    EXPECT_EQ(consumeToken(kWifi, t, kSettings, "enroll").errorCode, Security::FailureNotAllowed);
+    for (const char* who : { kWifi, kBackupService }) {
+        EXPECT_EQ(consumeToken(who, t, kSettings, "unlock").errorCode, Security::FailureNotAllowed) << who;
+        EXPECT_EQ(consumeToken(who, t, kSettings, "enroll").errorCode, Security::FailureNotAllowed) << who;
+    }
     EXPECT_TRUE(consumeToken(kWifi, t, kSettings, "reveal").valid);
+}
+
+// The Backup app shows the passcode, its service spends the token to show
+// it the backup passphrase: once, and for the app that asked alone.
+TEST_F(AuthTest, TheBackupServiceRevealsOnceForItsApp)
+{
+    start();
+    boot();
+    ASSERT_TRUE(setPasscode("pin", "7351").returnValue);
+
+    std::string t = matchPasscode("7351", kBackupApp).unlockToken;
+    Reply first = consumeToken(kBackupService, t, kBackupApp, "reveal");
+    EXPECT_TRUE(first.returnValue);
+    EXPECT_TRUE(first.valid);
+    EXPECT_FALSE(consumeToken(kBackupService, t, kBackupApp, "reveal").valid);
+
+    // Won by Settings, spent by the backup service on the Backup app's
+    // behalf: refused, and gone.
+    t = matchPasscode("7351", kSettings).unlockToken;
+    EXPECT_FALSE(consumeToken(kBackupService, t, kBackupApp, "reveal").valid);
+    EXPECT_FALSE(consumeToken(kBackupService, t, kSettings, "reveal").valid);
+
+    // Too late.
+    t = matchPasscode("7351", kBackupApp).unlockToken;
+    fakeplatform::advanceMs(UnlockToken::s_lifetimeMs);
+    EXPECT_FALSE(consumeToken(kBackupService, t, kBackupApp, "reveal").valid);
+}
+
+// A finger does not show the backup passphrase any more than a Wi-Fi one.
+TEST_F(AuthTest, ABiometricTokenDoesNotRevealTheBackupPassphrase)
+{
+    start();
+    boot();
+    ASSERT_TRUE(setPasscode("pin", "7351").returnValue);
+    ASSERT_TRUE(matchPasscode("7351", kShell).returnValue);
+
+    Reply b = callAuthAs("issueBiometricToken",
+                         "{\"factor\":\"fingerprint\",\"requester\":\"" + std::string(kBackupApp) + "\"}",
+                         kFinger);
+    ASSERT_TRUE(b.returnValue) << b.raw;
+    ASSERT_FALSE(b.unlockToken.empty());
+    EXPECT_FALSE(consumeToken(kBackupService, b.unlockToken, kBackupApp, "reveal").valid);
 }
 
 // On behalf of anyone but the app that showed the passcode: refused, and spent.
