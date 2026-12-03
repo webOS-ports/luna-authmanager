@@ -25,6 +25,9 @@
 #include <json.h>
 #include <glib.h>
 #include <string.h>
+
+#include <algorithm>
+#include <iterator>
 #include <string>
 
 /*
@@ -374,6 +377,22 @@ static bool callerIs(LSMessage* message, const char* name)
     return name != 0 && sender != 0 && strcmp(sender, name) == 0;
 }
 
+// The services that keep a secret the user may see again, each spending a
+// token only before it hands that secret to the app that showed the
+// passcode: a saved network's passphrase, and the passphrase that encrypts
+// the saved passwords in a backup. Named here, one by one, like every
+// other spender; a new one is a line here and a test.
+static const char* const s_revealers[] = {
+    "com.webos.service.wifi",
+    "com.palm.app.backup.service",
+};
+
+static bool callerIsRevealer(LSMessage* message)
+{
+    return std::any_of(std::begin(s_revealers), std::end(s_revealers),
+                       [message](const char* name) { return callerIs(message, name); });
+}
+
 static void replyJson(LSHandle* lsHandle, LSMessage* message, json_object* json)
 {
     LSError lsError;
@@ -407,8 +426,9 @@ static bool stringParam(json_object* root, const char* key, std::string& out)
 \section com_webos_service_auth_consume_unlock_token consumeUnlockToken
 
 Spend an unlock token. For com.palm.display (purpose "unlock"), for the
-face and fingerprint services (purpose "enroll") and for the Wi-Fi service
-(purpose "reveal", before it hands out a saved network's passphrase) only.
+face and fingerprint services (purpose "enroll"), and for the Wi-Fi and the
+backup services (purpose "reveal", before one hands out a saved network's
+passphrase or the backup passphrase) only.
 
 \code
 { "token": string, "requester": string, "purpose": "unlock" | "enroll" | "reveal" }
@@ -451,7 +471,7 @@ static bool cbConsumeUnlockToken(LSHandle* lsHandle, LSMessage* message, void*)
         wanted = UnlockToken::PurposeEnroll;
     }
     else {
-        allowed = callerIs(message, "com.webos.service.wifi");
+        allowed = callerIsRevealer(message);
         wanted = UnlockToken::PurposeReveal;
     }
     if (!allowed) {

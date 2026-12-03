@@ -37,7 +37,9 @@
  * luna-displaymanager spends one to unlock the screen (PurposeUnlock); the
  * biometric services spend one to enrol a finger or a face (PurposeEnroll);
  * the Wi-Fi service spends one to hand a saved network's passphrase to
- * Settings, to be shown or shared as a QR code (PurposeReveal). A token won
+ * Settings, to be shown or shared as a QR code, and the backup service one
+ * to show the Backup app the passphrase its saved passwords are encrypted
+ * under (PurposeReveal). A token won
  * by a biometric match is issued for unlocking only: neither a new finger
  * nor a stored secret is to be had without the passcode itself.
  *
