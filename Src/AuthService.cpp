@@ -216,6 +216,7 @@ static bool cbMatchDevicePasscode(LSHandle* lsHandle, LSMessage *message, void*)
         const char* sender = LSMessageGetSenderServiceName(message);
         token = Security::instance()->unlockToken().issue(sender ? sender : "",
             UnlockToken::PurposeUnlock | UnlockToken::PurposeEnroll | UnlockToken::PurposeReveal);
+        AuthService::instance()->liftBiometricLockouts();
     }
 
 Done:
@@ -673,6 +674,38 @@ bool AuthService::init(GMainLoop* mainLoop)
     (void) registerName("com.webos.service.auth", s_authMethods, &m_authService);
 
     return true;
+}
+
+static bool cbLockoutLifted(LSHandle*, LSMessage* message, void*)
+{
+    const char* payload = LSMessageGetPayload(message);
+    g_debug("fingerprint resetLockout: %s", payload ? payload : "(no reply)");
+    return true;
+}
+
+/*
+ * A matched passcode lifts the fingerprint sensor's own lockout, as Android's
+ * LockSettingsService lifts the biometric lockouts after a credential: an
+ * AIDL fingerprint HAL locks itself after too many misses and stays locked
+ * until it is given an auth token from Gatekeeper, which only biomd can have
+ * minted. Without this the lockscreen kept saying "too many attempts" after
+ * the passcode had unlocked it. Fire and forget: where there is no fingerprint
+ * service, or no lockout to lift, the call just fails. Sent as
+ * com.webos.service.auth, the name granted the fingerprint.lockout group.
+ */
+void AuthService::liftBiometricLockouts()
+{
+    LSHandle* handle = m_authService ? m_authService : m_legacyService;
+    if (!handle)
+        return;
+
+    LSError lsError;
+    LSErrorInit(&lsError);
+    if (!LSCallOneReply(handle, "luna://com.webos.service.fingerprint/resetLockout", "{}",
+                        cbLockoutLifted, NULL, NULL, &lsError)) {
+        g_debug("fingerprint resetLockout not sent: %s", lsError.message);
+        LSErrorFree(&lsError);
+    }
 }
 
 void AuthService::postDeviceLockMode()

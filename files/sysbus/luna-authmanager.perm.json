@@ -7,7 +7,9 @@
         "keymanager-service.operation",
         "storaged.operation"
     ],
-    "com.webos.service.auth": [],
+    "com.webos.service.auth": [
+        "fingerprint.lockout"
+    ],
     "com.webos.surfacemanager.cardshell": [
         "auth.passcode"
     ]

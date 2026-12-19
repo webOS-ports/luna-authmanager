@@ -60,6 +60,10 @@ public:
     // getDeviceLockMode subscriber, on both names.
     void postDeviceLockMode();
 
+    // The device passcode was just matched: ask the fingerprint service to
+    // lift its sensor's lockout after too many misses.
+    void liftBiometricLockouts();
+
 private:
     AuthService();
 
