@@ -255,3 +255,44 @@ TEST_F(AuthTest, NoBiometricOnceThePasscodeIsRemoved)
     EXPECT_FALSE(lockModeSaysAllowed());
     EXPECT_FALSE(issue("face").returnValue);
 }
+
+namespace {
+const char* const kResetLockout = "luna://com.webos.service.fingerprint/resetLockout";
+}
+
+// A matched passcode lifts the fingerprint sensor's own lockout after too
+// many misses, as Android's LockSettingsService does after a credential. It
+// goes out as com.webos.service.auth, the name granted fingerprint.lockout,
+// whichever name the passcode came in on; its answer changes nothing here.
+TEST_F(AuthTest, AMatchedPasscodeLiftsTheFingerprintLockout)
+{
+    start();
+    boot();
+    ASSERT_TRUE(setPasscode("pin", "7351").returnValue);
+    fakebus::clearRecords();
+
+    ASSERT_TRUE(matchPasscode("7351").returnValue);
+    auto c = fakebus::callsTo(kResetLockout);
+    ASSERT_EQ(c.size(), 1u);
+    EXPECT_EQ(c[0].payload, "{}");
+    EXPECT_EQ(c[0].from, "com.webos.service.auth");
+    EXPECT_TRUE(c[0].oneReply);
+
+    EXPECT_TRUE(replyLast(kResetLockout, "{\"returnValue\":false,\"errorText\":\"nothing to lift\"}"));
+    EXPECT_TRUE(matchPasscode("7351").returnValue);
+    EXPECT_EQ(fakebus::callsTo(kResetLockout).size(), 2u);
+}
+
+// Only the passcode lifts it: not a wrong or empty one, and not a finger.
+TEST_F(AuthTest, NothingButThePasscodeLiftsTheFingerprintLockout)
+{
+    start();
+    boot();
+    ASSERT_TRUE(setPasscode("pin", "7351").returnValue);
+    fakebus::clearRecords();
+
+    EXPECT_FALSE(matchPasscode("7352").returnValue);
+    EXPECT_FALSE(matchPasscode("").returnValue);
+    EXPECT_TRUE(issue("fingerprint").returnValue);
+    EXPECT_TRUE(fakebus::callsTo(kResetLockout).empty());
+}

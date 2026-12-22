@@ -172,7 +172,7 @@ bool doCall(LSHandle* sh, const char* uri, const char* payload, LSFilterFunc cal
         return false;
     }
     LSMessageToken token = state().nextToken++;
-    state().calls.push_back({uri, payload, callback, ctx, token, oneReply});
+    state().calls.push_back({uri, payload, callback, ctx, token, oneReply, sh->name});
     if (isAddMatch(uri) && callback)
         addMatch(sh, payload, callback, ctx);
     if (ret_token)
