@@ -112,6 +112,16 @@ TEST(Acg, PasscodeMethodsHaveAGroupOfTheirOwn)
         for (const char* m : { "setDevicePasscode", "matchDevicePasscode" })
             EXPECT_EQ(passcode.count(std::string(name) + "/" + m), 1u) << name << "/" << m;
 
+    // The passcode's length and make-up are for the passcode's group alone.
+    EXPECT_EQ(passcode.count("com.webos.service.auth/getPasscodeMetrics"), 1u);
+    json_object_object_foreach(api, g, ms) {
+        if (std::string(g) == "auth.passcode")
+            continue;
+        for (size_t i = 0; i < json_object_array_length(ms); ++i)
+            EXPECT_EQ(std::string(json_object_get_string(json_object_array_get_idx(ms, i))).find("getPasscodeMetrics"),
+                      std::string::npos) << g;
+    }
+
     std::set<std::string> verify = groupMethods(api, "auth.verify");
     EXPECT_EQ(verify, std::set<std::string>{ "com.webos.service.auth/matchDevicePasscode" });
 

@@ -3,7 +3,8 @@
         "com.palm.systemmanager/setDevicePasscode",
         "com.palm.systemmanager/matchDevicePasscode",
         "com.webos.service.auth/setDevicePasscode",
-        "com.webos.service.auth/matchDevicePasscode"
+        "com.webos.service.auth/matchDevicePasscode",
+        "com.webos.service.auth/getPasscodeMetrics"
     ],
     "auth.verify": [
         "com.webos.service.auth/matchDevicePasscode"

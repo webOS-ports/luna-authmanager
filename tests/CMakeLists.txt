@@ -38,7 +38,8 @@ add_executable(authmanager-tests
     unit/test_change.cpp
     unit/test_token.cpp
     unit/test_persist.cpp
-    unit/test_biometric.cpp)
+    unit/test_biometric.cpp
+    unit/test_metrics.cpp)
 
 target_include_directories(authmanager-tests PRIVATE fakes unit)
 target_compile_options(authmanager-tests PRIVATE -Wextra)

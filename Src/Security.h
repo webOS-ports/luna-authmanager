@@ -32,6 +32,7 @@
 #include "UnlockToken.h"
 
 class EASPolicy;
+struct json_object;
 
 class Security
 {
@@ -41,6 +42,26 @@ public:
     ~Security();
 
     const std::string& getLockMode() const { return m_lockMode; }
+
+    // What the passcode is made of, without the passcode: its length, the
+    // characters of each class and its longest run of repeated or
+    // sequential characters (a pattern: its dots), the measures Android's
+    // PasswordMetrics and a device policy go by. Kept beside the hash, from
+    // the passcode's setting or, for one set before, its next match. Lets a
+    // stand-in credential (Waydroid's Android) be no stronger than this one.
+    struct PasscodeMetrics {
+        bool known = false;
+        uint32_t length = 0;
+        uint32_t upper = 0;
+        uint32_t lower = 0;
+        uint32_t digits = 0;
+        uint32_t symbols = 0;
+        uint32_t maxSequence = 0;
+    };
+    const PasscodeMetrics& getPasscodeMetrics() const { return m_metrics; }
+    static PasscodeMetrics measure(const std::string& mode, const std::string& passcode);
+    static json_object* metricsJson(const PasscodeMetrics& metrics);
+    static PasscodeMetrics readMetrics(json_object* root);
 
     // currentPasscode is the passcode being replaced, or null if the caller
     // gave none. It has to be given, and right, whenever
@@ -129,7 +150,8 @@ private:
                           const std::string& passcode) const;
 
     void readLockMode();
-    bool writePasscode(const std::string& mode, const std::string& hash) const;
+    bool writePasscode(const std::string& mode, const std::string& hash,
+                       const PasscodeMetrics& metrics) const;
     int attemptsLeft() const;
 
     // The lockout and biometric state in authStateDir()/lockout, so that
@@ -145,6 +167,7 @@ private:
     void initKeyManager();
 
     std::string m_lockMode;
+    PasscodeMetrics m_metrics;
     LSHandle* m_service;
 
     // Consecutive wrong passcodes, and the monotonic time until which tries

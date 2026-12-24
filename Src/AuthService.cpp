@@ -594,6 +594,26 @@ static bool cbReportBiometricFailure(LSHandle* lsHandle, LSMessage* message, voi
     return true;
 }
 
+// What the passcode is made of (Security::PasscodeMetrics), for whoever keeps a
+// stand-in credential no stronger than it - Waydroid's Android. Its own method,
+// in the passcode's ACG group: the length of the passcode is no business of
+// everyone who may ask for the lock mode. passcodeMetrics is left out while
+// there is no passcode, or before it is known (set before the metrics were
+// kept, and not matched since); getDeviceLockMode subscribers hear when that
+// changes.
+static bool cbGetPasscodeMetrics(LSHandle* lsHandle, LSMessage* message, void*)
+{
+    const Security* security = Security::instance();
+    json_object* json = json_object_new_object();
+    json_object_object_add(json, "returnValue", json_object_new_boolean(true));
+    json_object_object_add(json, "lockMode", json_object_new_string(security->getLockMode().c_str()));
+    if (security->getLockMode() != "none" && security->getPasscodeMetrics().known)
+        json_object_object_add(json, "passcodeMetrics",
+                               Security::metricsJson(security->getPasscodeMetrics()));
+    replyJson(lsHandle, message, json);
+    return true;
+}
+
 static LSMethod s_methods[]  = {
     { "setDevicePasscode",   cbSetDevicePasscode,   LUNA_METHOD_FLAGS_NONE },
     { "matchDevicePasscode", cbMatchDevicePasscode, LUNA_METHOD_FLAGS_NONE },
@@ -610,6 +630,7 @@ static LSMethod s_authMethods[]  = {
     { "consumeUnlockToken",     cbConsumeUnlockToken,     LUNA_METHOD_FLAGS_NONE },
     { "issueBiometricToken",    cbIssueBiometricToken,    LUNA_METHOD_FLAGS_NONE },
     { "reportBiometricFailure", cbReportBiometricFailure, LUNA_METHOD_FLAGS_NONE },
+    { "getPasscodeMetrics",     cbGetPasscodeMetrics,     LUNA_METHOD_FLAGS_NONE },
     { 0, 0, LUNA_METHOD_FLAGS_NONE },
 };
 

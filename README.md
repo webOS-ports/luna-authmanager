@@ -58,6 +58,12 @@ On `com.webos.service.auth` only, each also checking its caller by name:
 * `issueBiometricToken` — `{"factor": "face"|"fingerprint", "requester"}` → `{returnValue, unlockToken}`,
   or errorCode -13 with `passcodeRequired`. For the factor's own service.
 * `reportBiometricFailure` — `{"factor"}` → `{returnValue, biometricAllowed}`. For the factor's own service.
+* `getPasscodeMetrics` — `{}` → `{returnValue, lockMode, passcodeMetrics}`, where `passcodeMetrics` is
+  `{length, upper, lower, digits, symbols, maxSequence}`: what the passcode is made of (a pattern: its
+  dots), never the passcode. Measured when it is set, or at the first match of one set before; left out
+  while there is no passcode or it is not known yet, and `getDeviceLockMode` subscribers are told
+  when it becomes known. In the `auth.passcode` group: for whoever keeps a stand-in credential no
+  stronger than the passcode, such as Waydroid's Android.
 
 ### Unlock tokens
 

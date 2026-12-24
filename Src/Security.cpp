@@ -23,6 +23,8 @@
 #include "AuthService.h"
 #include "Platform.h"
 
+#include <algorithm>
+
 #include <crypt.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -416,6 +418,7 @@ int Security::setPasscode(const std::string& mode, const std::string& passcode,
         }
     }
 
+    PasscodeMetrics metrics;
     if (mode == "none") {
         if (::unlink(passcodeFile().c_str()) != 0 && errno != ENOENT) {
             g_warning("%s: cannot remove the passcode: %s", __PRETTY_FUNCTION__, g_strerror(errno));
@@ -429,8 +432,9 @@ int Security::setPasscode(const std::string& mode, const std::string& passcode,
             return FailureEmptyPasscode;
         }
 
+        metrics = measure(mode, passcode);
         std::string hash = hashPasscode(passcode);
-        if (hash.empty() || !writePasscode(mode, hash)) {
+        if (hash.empty() || !writePasscode(mode, hash, metrics)) {
             errorText = "Passcode save failed";
             return FailureSave;
         }
@@ -439,6 +443,7 @@ int Security::setPasscode(const std::string& mode, const std::string& passcode,
     }
 
     m_lockMode = mode;
+    m_metrics = metrics;
 
     // A new passcode is not guessed at yet, and whoever set it knows it. A
     // token won with the old one is not good for the new one.
@@ -485,11 +490,17 @@ bool Security::matchPasscode(const std::string& passcode, int& retriesLeft, bool
 
     bool matched = version >= s_passcodeVersion ? matchHash(passcode, stored)
                                                 : matchLegacy(passcode, stored);
+    bool learned = false;
     if (matched) {
-        if (version < s_passcodeVersion) {
-            std::string hash = hashPasscode(passcode);
-            if (hash.empty() || !writePasscode(m_lockMode, hash))
-                g_warning("%s: passcode left in the old format", __PRETTY_FUNCTION__);
+        if (version < s_passcodeVersion || !m_metrics.known) {
+            const PasscodeMetrics metrics = measure(m_lockMode, passcode);
+            std::string hash = version < s_passcodeVersion ? hashPasscode(passcode) : stored;
+            if (hash.empty() || !writePasscode(m_lockMode, hash, metrics)) {
+                g_warning("%s: passcode left as it was", __PRETTY_FUNCTION__);
+            } else {
+                learned = !m_metrics.known;
+                m_metrics = metrics;
+            }
         }
 
         passcodeProven();
@@ -499,7 +510,10 @@ bool Security::matchPasscode(const std::string& passcode, int& retriesLeft, bool
         if (policyActive)
             pm->resetRetries();
         retriesLeft = attemptsLeft();
-        postIfBiometricChanged(biometricBefore);
+        if (learned)
+            AuthService::instance()->postDeviceLockMode();
+        else
+            postIfBiometricChanged(biometricBefore);
         return true;
     }
 
@@ -549,6 +563,7 @@ void Security::readLockMode()
     const std::string file = passcodeFile();
 
     m_lockMode = "none";
+    m_metrics = PasscodeMetrics();
 
     if (g_file_test(file.c_str(), G_FILE_TEST_EXISTS)) {
 
@@ -564,6 +579,7 @@ void Security::readLockMode()
                     break;
                 }
             }
+            m_metrics = readMetrics(root);
 
             json_object_put(root);
         }
@@ -571,6 +587,7 @@ void Security::readLockMode()
         // somehow, this is garbage so reset it
         if (m_lockMode == "none") {
             unlink(file.c_str());
+            m_metrics = PasscodeMetrics();
         }
     }
 }
@@ -610,11 +627,98 @@ static bool writeFileAtomic(const char* dir, const std::string& file, const char
     return ok;
 }
 
-bool Security::writePasscode(const std::string& mode, const std::string& hash) const
+static const char* const s_metricKeys[] = {
+    "length", "upper", "lower", "digits", "symbols", "maxSequence", 0
+};
+
+static uint32_t Security::PasscodeMetrics::* const s_metricFields[] = {
+    &Security::PasscodeMetrics::length, &Security::PasscodeMetrics::upper,
+    &Security::PasscodeMetrics::lower, &Security::PasscodeMetrics::digits,
+    &Security::PasscodeMetrics::symbols, &Security::PasscodeMetrics::maxSequence
+};
+
+json_object* Security::metricsJson(const PasscodeMetrics& metrics)
+{
+    json_object* o = json_object_new_object();
+    for (int i = 0; s_metricKeys[i] != 0; ++i)
+        json_object_object_add(o, s_metricKeys[i], json_object_new_int64(metrics.*s_metricFields[i]));
+    return o;
+}
+
+Security::PasscodeMetrics Security::readMetrics(json_object* root)
+{
+    PasscodeMetrics m;
+    json_object* o = 0;
+    if (!json_object_object_get_ex(root, "metrics", &o) || !json_object_is_type(o, json_type_object))
+        return m;
+    for (int i = 0; s_metricKeys[i] != 0; ++i) {
+        json_object* v = 0;
+        if (!json_object_object_get_ex(o, s_metricKeys[i], &v) || !json_object_is_type(v, json_type_int))
+            return PasscodeMetrics();
+        const int64_t n = json_object_get_int64(v);
+        if (n < 0 || n > UINT32_MAX)
+            return PasscodeMetrics();
+        m.*s_metricFields[i] = (uint32_t) n;
+    }
+    m.known = m.length > 0;
+    return m;
+}
+
+Security::PasscodeMetrics Security::measure(const std::string& mode, const std::string& passcode)
+{
+    PasscodeMetrics m;
+    if (mode == "pattern") {
+        // The dots visited, joined by "-".
+        m.length = passcode.empty() ? 0 : 1 + std::count(passcode.begin(), passcode.end(), '-');
+        m.known = m.length > 0;
+        return m;
+    }
+
+    const QString code = QString::fromUtf8(passcode.c_str());
+    m.length = code.length();
+    int run = 0;
+    int direction = 0;
+    for (int i = 0; i < code.length(); ++i) {
+        const QChar c = code.at(i);
+        if (c.isDigit())
+            m.digits++;
+        else if (c.isUpper())
+            m.upper++;
+        else if (c.isLetter())
+            m.lower++;
+        else
+            m.symbols++;
+
+        // As Android's PasswordMetrics: a run of one character class, each
+        // the last one, or one up, or one down.
+        if (i > 0) {
+            const QChar p = code.at(i - 1);
+            const int diff = c.unicode() - p.unicode();
+            const bool sameClass = c.isDigit() == p.isDigit() && c.isLetter() == p.isLetter();
+            if (sameClass && diff >= -1 && diff <= 1 && (run == 1 || diff == direction)) {
+                direction = diff;
+                run++;
+            } else {
+                run = 1;
+            }
+        } else {
+            run = 1;
+        }
+        if ((uint32_t) run > m.maxSequence)
+            m.maxSequence = run;
+    }
+    m.known = m.length > 0;
+    return m;
+}
+
+bool Security::writePasscode(const std::string& mode, const std::string& hash,
+                             const PasscodeMetrics& metrics) const
 {
     json_object* saved = json_object_new_object();
     json_object_object_add(saved, "version", json_object_new_int(s_passcodeVersion));
     json_object_object_add(saved, mode.c_str(), json_object_new_string(hash.c_str()));
+    if (metrics.known)
+        json_object_object_add(saved, "metrics", metricsJson(metrics));
 
     bool ok = writeFileAtomic(authDataDir(), passcodeFile(), json_object_to_json_string(saved));
 
