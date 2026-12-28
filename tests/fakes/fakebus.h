@@ -42,7 +42,6 @@ struct Call {
     void* ctx;
     LSMessageToken token;
     bool oneReply;
-    std::string from;   // the name of the handle it was sent on
 };
 
 struct Signal {
